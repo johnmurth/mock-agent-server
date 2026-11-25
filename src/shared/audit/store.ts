@@ -149,10 +149,12 @@ export class AuditStore {
       }
     }
 
-    // budget_breach: denied financial action exceeding constraints.
-    // Constraints are supplied by the wallet pillar via detail; here we
-    // only flag the attempt if the pillar marked it as over-budget.
-    if (input.kind === "wallet.transfer" && input.detail?.overBudget === true) {
+    // budget_breach: any event flagged as over-budget by wallet code.
+    // The `overBudget` flag is only ever set by wallet code (direct route
+    // or execute dispatcher), so the `kind` check is redundant — and
+    // dropping it means overdrafts through /capability/execute are caught
+    // as well as those through /api/wallet/transfer.
+    if (input.detail?.overBudget === true) {
       found.push("budget_breach");
     }
 

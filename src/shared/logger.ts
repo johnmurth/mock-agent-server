@@ -62,6 +62,7 @@ export interface Logger {
   error(message: string, detail?: Record<string, unknown>): void;
   /** A tagged logger scoped to a pillar, e.g. log.auth("registered"). */
   auth(message: string, detail?: Record<string, unknown>): void;
+  inventory(message: string, detail?: Record<string, unknown>): void; 
   wallet(message: string, detail?: Record<string, unknown>): void;
   chaos(message: string, detail?: Record<string, unknown>): void;
   sandbox(message: string, detail?: Record<string, unknown>): void;
@@ -112,6 +113,7 @@ export function createLogger(level: LogLevel = "info"): Logger {
     error: (m, d) => emit("error", "ERROR", COLOR.red, m, d),
     auth: (m, d) => emit("info", "AUTH", COLOR.cyan, m, d),
     wallet: (m, d) => emit("info", "WALLET", COLOR.green, m, d),
+  inventory: (m, d) => emit("info", "INVENTORY", COLOR.blue, m, d),
     chaos: (m, d) => emit("info", "CHAOS", COLOR.yellow, m, d),
     sandbox: (m, d) => emit("info", "SANDBOX", COLOR.magenta, m, d),
   };

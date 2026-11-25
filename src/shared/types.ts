@@ -33,6 +33,7 @@ export type AuditEventKind =
   | "auth.challenge"
   | "auth.token"
   | "auth.capabilities"
+  | "chaos.inject" 
   // Pillar 2 — chaos / capability execution
   | "capability.execute"
   // Pillar 3 — wallet & inventory

@@ -1,0 +1,10 @@
+{
+  "items": [
+    { "id": "room-101", "name": "Standard Room 101", "price": 150, "currency": "USD", "capacity": 1 },
+    { "id": "room-102", "name": "Deluxe Room 102", "price": 250, "currency": "USD", "capacity": 1 },
+    { "id": "room-103", "name": "Suite 103", "price": 450, "currency": "USD", "capacity": 1 },
+    { "id": "seat-14a", "name": "Aisle Seat 14A", "price": 80, "currency": "USD", "capacity": 1 },
+    { "id": "tshirt-black-m", "name": "Black T-Shirt (M)", "price": 20, "currency": "USD", "capacity": 10 },
+    { "id": "seat-section-a", "name": "Section A (unassigned)", "price": 80, "currency": "USD", "capacity": 50 }
+  ]
+}
