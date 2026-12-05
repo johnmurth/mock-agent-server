@@ -64,6 +64,19 @@ export function createShadowRouter(deps: {
     }
   });
 
+  // GET /mock-wallet — serve the wallet playground HTML.
+  router.get("/mock-wallet", (_req: Request, res: Response): void => {
+    try {
+      const here = dirname(fileURLToPath(import.meta.url));
+      const htmlPath = join(here, "..", "..", "..", "public", "mock-wallet", "index.html");
+      const html = readFileSync(htmlPath, "utf8");
+      res.type("html").send(html);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "unknown error";
+      res.status(500).type("text").send(`Mock wallet not available: ${message}`);
+    }
+  });
+
   // POST /sandbox/intercept — the interception endpoint.
   router.post("/sandbox/intercept", (req: Request, res: Response): void => {
     const body = req.body as Record<string, unknown> | undefined;

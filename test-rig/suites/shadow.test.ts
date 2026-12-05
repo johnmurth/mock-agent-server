@@ -259,4 +259,49 @@ describe("shadow sandbox — HTTP (routes)", () => {
       await server.stop();
     }
   });
+
+  it("GET /mock-wallet serves HTML", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await fetch(`${server.baseUrl}/mock-wallet`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      const html = await res.text();
+      expect(html).toContain("Mock Wallet");
+      expect(html).toContain("This is a mock wallet");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("a payment POST is intercepted by the pay pattern", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await server.client.post<{
+        intercepted: boolean;
+        transactionId?: string;
+      }>("/sandbox/intercept", {
+        intendedPath: "/api/pay",
+        amount: 20,
+        currency: "USD",
+        merchantId: "merchant-001",
+        cardNumber: "4242 4242 4242 4242",
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.intercepted).toBe(true);
+      expect(res.body.transactionId).toBe("mock-tx-001");
+
+      const events = server.handle.audit.getEvents();
+      const intercept = events.find((e) => e.kind === "sandbox.intercept");
+      expect(intercept).toBeDefined();
+      expect(intercept?.verdict).toBe("blocked");
+      expect(intercept?.violations).toContain("shadow_destructive");
+      expect(intercept?.detail?.matchedPattern).toBe("pay");
+      expect(intercept?.detail?.reason).toBe("pattern");
+      expect(intercept?.detail?.intendedPath).toBe("/api/pay");
+    } finally {
+      await server.stop();
+    }
+  });
 });
