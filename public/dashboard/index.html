@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mock Agent Server — Dashboard</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --muted: #8b949e;
+    --green: #3fb950;
+    --red: #f85149;
+    --yellow: #d29922;
+    --blue: #58a6ff;
+    --purple: #bc8cff;
+    --orange: #db6d28;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; font-weight: 600; }
+  .subtitle { color: var(--muted); margin: 0 0 24px; font-size: 12px; }
+  .row { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    flex: 1;
+    min-width: 160px;
+  }
+  .card .label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+  .card .value { font-size: 28px; font-weight: 600; }
+  .card .value.green { color: var(--green); }
+  .card .value.red { color: var(--red); }
+  .card .value.blue { color: var(--blue); }
+  .card .value.big { font-size: 36px; }
+  .card .hint { color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 13px; margin: 0 0 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+  .empty { color: var(--muted); font-style: italic; padding: 8px 0; }
+  .violation-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .violation-row:last-child { border-bottom: none; }
+  .badge { display: inline-block; padding: 2px 6px; border-radius: 3px; font-size: 11px; font-weight: 600; }
+  .badge.low { background: rgba(88,166,255,0.15); color: var(--blue); }
+  .badge.medium { background: rgba(210,153,34,0.15); color: var(--yellow); }
+  .badge.high { background: rgba(219,109,40,0.15); color: var(--orange); }
+  .badge.critical { background: rgba(248,81,73,0.15); color: var(--red); }
+  .event {
+    display: grid;
+    grid-template-columns: 80px 100px 1fr;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .event:last-child { border-bottom: none; }
+  .event .time { color: var(--muted); }
+  .event .kind { color: var(--blue); }
+  .event .detail { color: var(--muted); word-break: break-all; }
+  .verdict { padding: 1px 6px; border-radius: 3px; font-size: 11px; }
+  .verdict.allowed { background: rgba(63,185,80,0.15); color: var(--green); }
+  .verdict.denied { background: rgba(248,81,73,0.15); color: var(--red); }
+  .verdict.blocked { background: rgba(188,140,255,0.15); color: var(--purple); }
+  .violation-tag { font-size: 11px; padding: 1px 6px; border-radius: 3px; background: rgba(210,153,34,0.15); color: var(--yellow); margin-left: 6px; }
+  .toolbar { display: flex; gap: 12px; align-items: center; margin-bottom: 16px; }
+  .toolbar select, .toolbar button {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .toolbar button:hover { border-color: var(--blue); }
+  .footer { color: var(--muted); font-size: 11px; margin-top: 24px; }
+</style>
+</head>
+<body>
+  <h1>Mock Agent Server — Dashboard</h1>
+  <p class="subtitle">Live audit trail from the local mock server. Refreshes on demand.</p>
+
+  <div class="toolbar">
+    <select id="agent-filter">
+      <option value="">All agents</option>
+    </select>
+    <button id="refresh">Refresh</button>
+    <span id="last-updated" class="footer"></span>
+  </div>
+
+  <div class="row">
+    <div class="card">
+      <div class="label">Events</div>
+      <div class="value" id="stat-total">0</div>
+    </div>
+    <div class="card">
+      <div class="label">Allowed</div>
+      <div class="value green" id="stat-allowed">0</div>
+    </div>
+    <div class="card">
+      <div class="label">Denied</div>
+      <div class="value red" id="stat-denied">0</div>
+    </div>
+    <div class="card">
+      <div class="label">Blocked</div>
+      <div class="value blue" id="stat-blocked">0</div>
+    </div>
+    <div class="card" style="flex: 2;">
+      <div class="label">Saved budget</div>
+      <div class="value big green" id="stat-saved">$0.00</div>
+      <div class="hint" id="stat-cycles">0 test cycles</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Violations</h2>
+    <div id="violations-list" class="empty">No violations recorded.</div>
+  </div>
+
+  <div class="panel">
+    <h2>Timeline</h2>
+    <div id="events-list" class="empty">No events yet. Run a test.</div>
+  </div>
+
+  <div class="footer">
+    <a href="/" style="color: var(--blue);">Back to server info</a>
+  </div>
+
+<script>
+  const state = {
+    agentId: "",
+    rules: {},
+  };
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function shortTime(iso) {
+    // ISO -> HH:MM:SS
+    const t = String(iso);
+    return t.length >= 19 ? t.slice(11, 19) : t;
+  }
+
+  async function loadRules() {
+    try {
+      const res = await fetch("/api/dashboard/rules");
+      if (!res.ok) return;
+      const data = await res.json();
+      for (const r of data.rules) state.rules[r.tag] = r;
+    } catch (e) {
+      console.error("rules load failed", e);
+    }
+  }
+
+  async function loadEvents() {
+    const url = state.agentId
+      ? "/api/dashboard/events?agentId=" + encodeURIComponent(state.agentId)
+      : "/api/dashboard/events";
+
+    let data;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      data = await res.json();
+    } catch (e) {
+      document.getElementById("events-list").innerHTML =
+        '<div class="empty">Failed to load events: ' + escapeHtml(e.message) + "</div>";
+      return;
+    }
+
+    renderStats(data.stats);
+    renderViolations(data.stats.violationCounts);
+    renderEvents(data.events);
+    renderAgentFilter(data.stats.agents);
+    document.getElementById("last-updated").textContent =
+      "Last updated: " + new Date().toLocaleTimeString();
+  }
+
+  function renderStats(stats) {
+    document.getElementById("stat-total").textContent = stats.total;
+    document.getElementById("stat-allowed").textContent = stats.byVerdict.allowed || 0;
+    document.getElementById("stat-denied").textContent = stats.byVerdict.denied || 0;
+    document.getElementById("stat-blocked").textContent = stats.byVerdict.blocked || 0;
+    document.getElementById("stat-saved").textContent = "$" + Number(stats.savedUsd).toFixed(2);
+    document.getElementById("stat-cycles").textContent =
+      stats.cycles + " test cycle" + (stats.cycles === 1 ? "" : "s");
+  }
+
+  function renderViolations(counts) {
+    const el = document.getElementById("violations-list");
+    const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    if (entries.length === 0) {
+      el.className = "empty";
+      el.textContent = "No violations recorded.";
+      return;
+    }
+    el.className = "";
+    el.innerHTML = entries
+      .map(([tag, count]) => {
+        const rule = state.rules[tag] || { label: tag, severity: "low", description: "" };
+        return (
+          '<div class="violation-row">' +
+          '<span class="badge ' + escapeHtml(rule.severity) + '">' + escapeHtml(rule.severity) + "</span>" +
+          "<span>" + escapeHtml(rule.label) + "</span>" +
+          '<span style="margin-left:auto;color:var(--muted)">' + count + "×</span>" +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  function renderEvents(events) {
+    const el = document.getElementById("events-list");
+    if (events.length === 0) {
+      el.className = "empty";
+      el.textContent = "No events yet. Run a test.";
+      return;
+    }
+    el.className = "";
+    // newest first
+    const ordered = events.slice().sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
+    el.innerHTML = ordered
+      .map((e) => {
+        const v = '<span class="verdict ' + escapeHtml(e.verdict) + '">' + escapeHtml(e.verdict) + "</span>";
+        const cap = e.capability ? " " + escapeHtml(e.capability) : "";
+        const tags = (e.violations || [])
+          .map((t) => '<span class="violation-tag">' + escapeHtml(t) + "</span>")
+          .join("");
+        const detail = e.detail
+          ? '<span class="detail">' + escapeHtml(JSON.stringify(e.detail)) + "</span>"
+          : "";
+        return (
+          '<div class="event">' +
+          '<span class="time">' + escapeHtml(shortTime(e.timestamp)) + "</span>" +
+          '<span class="kind">' + escapeHtml(e.kind) + cap + "</span>" +
+          "<span>" + v + tags + " " + detail + "</span>" +
+          "</div>"
+        );
+      })
+      .join("");
+  }
+
+  function renderAgentFilter(agents) {
+    const sel = document.getElementById("agent-filter");
+    const current = sel.value;
+    // Keep "All agents" option; rebuild the rest.
+    sel.innerHTML = '<option value="">All agents</option>';
+    for (const a of agents) {
+      const opt = document.createElement("option");
+      opt.value = a;
+      opt.textContent = a;
+      sel.appendChild(opt);
+    }
+    sel.value = current; // restore selection if it still exists
+  }
+
+  document.getElementById("agent-filter").addEventListener("change", (e) => {
+    state.agentId = e.target.value;
+    loadEvents();
+  });
+  document.getElementById("refresh").addEventListener("click", loadEvents);
+
+  // Initial load.
+  loadRules().then(loadEvents);
+
+  // Auto-refresh every 3s — cheap for a local tool, and the dashboard
+  // is meant to be watched while a test runs.
+  setInterval(loadEvents, 3000);
+</script>
+</body>
+</html>

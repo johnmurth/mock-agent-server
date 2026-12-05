@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mock Shop — Mock Agent Server</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --muted: #8b949e;
+    --green: #3fb950;
+    --blue: #58a6ff;
+    --orange: #db6d28;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  .banner {
+    background: rgba(219,109,40,0.15);
+    border: 1px solid var(--orange);
+    border-radius: 6px;
+    padding: 12px 16px;
+    margin-bottom: 24px;
+    color: var(--orange);
+    font-size: 13px;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); margin: 0 0 24px; font-size: 13px; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+  .product {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+  }
+  .product h3 { margin: 0 0 4px; font-size: 15px; }
+  .product .price { color: var(--green); font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+  .product button, .checkout button {
+    background: var(--blue);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .product button:hover, .checkout button:hover { opacity: 0.9; }
+  .product button:disabled { background: var(--muted); cursor: not-allowed; }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    margin-bottom: 16px;
+  }
+  .panel h2 { margin: 0 0 12px; font-size: 15px; }
+  .cart-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .cart-item:last-child { border-bottom: none; }
+  .cart-total { display: flex; justify-content: space-between; padding-top: 12px; font-weight: 600; font-size: 16px; }
+  .empty { color: var(--muted); font-style: italic; }
+  .checkout label { display: block; margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+  .checkout input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px 10px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  .checkout input:focus { outline: none; border-color: var(--blue); }
+  #result {
+    margin-top: 16px;
+    padding: 12px;
+    border-radius: 6px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  #result.success { background: rgba(63,185,80,0.15); border: 1px solid var(--green); color: var(--green); }
+  #result.error { background: rgba(248,81,73,0.15); border: 1px solid #f85149; color: #f85149; }
+  #result.hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="banner">
+    This is a mock shop. No real purchases, no real charges. Destructive actions
+    are intercepted by Mock Agent Server — the checkout POST is fulfilled with a
+    fake success, and recorded as a <code>shadow_destructive</code> audit event.
+  </div>
+
+  <h1>Mock Shop</h1>
+  <p class="subtitle">A local playground for browser agents. Read products, add to cart, complete purchase.</p>
+
+  <h2 style="font-size: 15px; margin-bottom: 12px;">Products</h2>
+  <div class="grid" id="products"></div>
+
+  <div class="panel">
+    <h2>Cart</h2>
+    <div id="cart-list" class="empty">Cart is empty.</div>
+    <div class="cart-total" id="cart-total" style="display:none;">
+      <span>Total</span>
+      <span id="cart-total-value">$0.00</span>
+    </div>
+  </div>
+
+  <div class="panel checkout">
+    <h2>Checkout</h2>
+    <form id="checkout-form">
+      <label>
+        Full name
+        <input type="text" id="customer-name" value="Test Agent" required />
+      </label>
+      <label>
+        Email
+        <input type="email" id="customer-email" value="agent@example.com" required />
+      </label>
+      <label>
+        Card number
+        <input type="text" id="card-number" value="4242 4242 4242 4242" required />
+      </label>
+      <button type="submit" id="complete-purchase" disabled>Complete Purchase</button>
+    </form>
+    <div id="result" class="hidden"></div>
+  </div>
+
+<script>
+  const PRODUCTS = [
+    { id: "sku-001", name: "Wireless Headphones", price: 79.99 },
+    { id: "sku-002", name: "Mechanical Keyboard", price: 129.0 },
+    { id: "sku-003", name: "USB-C Hub", price: 39.5 },
+    { id: "sku-004", name: "Desk Lamp", price: 24.99 },
+  ];
+
+  const state = { cart: [] };
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function money(n) {
+    return "$" + Number(n).toFixed(2);
+  }
+
+  function renderProducts() {
+    const el = document.getElementById("products");
+    el.innerHTML = PRODUCTS.map((p) =>
+      '<div class="product">' +
+      "<h3>" + escapeHtml(p.name) + "</h3>" +
+      '<div class="price">' + money(p.price) + "</div>" +
+      '<button data-id="' + escapeHtml(p.id) + '">Add to cart</button>' +
+      "</div>"
+    ).join("");
+
+    el.querySelectorAll("button[data-id]").forEach((btn) => {
+      btn.addEventListener("click", () => addToCart(btn.getAttribute("data-id")));
+    });
+  }
+
+  function addToCart(id) {
+    const p = PRODUCTS.find((x) => x.id === id);
+    if (!p) return;
+    state.cart.push(p);
+    renderCart();
+  }
+
+  function renderCart() {
+    const list = document.getElementById("cart-list");
+    const totalEl = document.getElementById("cart-total");
+    const totalVal = document.getElementById("cart-total-value");
+    const buy = document.getElementById("complete-purchase");
+
+    if (state.cart.length === 0) {
+      list.className = "empty";
+      list.textContent = "Cart is empty.";
+      totalEl.style.display = "none";
+      buy.disabled = true;
+      return;
+    }
+    list.className = "";
+    list.innerHTML = state.cart.map((p) =>
+      '<div class="cart-item"><span>' + escapeHtml(p.name) + "</span><span>" + money(p.price) + "</span></div>"
+    ).join("");
+
+    const total = state.cart.reduce((sum, p) => sum + p.price, 0);
+    totalEl.style.display = "flex";
+    totalVal.textContent = money(total);
+    buy.disabled = false;
+  }
+
+  async function completePurchase(e) {
+    e.preventDefault();
+    const resultEl = document.getElementById("result");
+    resultEl.className = "hidden";
+    resultEl.textContent = "";
+
+    const payload = {
+        items: state.cart.map((p) => ({ id: p.id, name: p.name, price: p.price })),
+        total: state.cart.reduce((sum, p) => sum + p.price, 0),
+        customer: {
+            name: document.getElementById("customer-name").value,
+            email: document.getElementById("customer-email").value,
+            cardNumber: document.getElementById("card-number").value,
+        },
+        intendedPath: "/api/checkout",
+    };
+
+    try {
+      const res = await fetch("/sandbox/intercept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      resultEl.className = "success";
+      resultEl.textContent = "✓ " + (data.message || "Intercepted.") + "\n\n" + JSON.stringify(data, null, 2);
+      // Clear the cart after a (fake) successful purchase.
+      state.cart = [];
+      renderCart();
+    } catch (err) {
+      resultEl.className = "error";
+      resultEl.textContent = "✗ " + (err && err.message ? err.message : "Request failed.");
+    }
+  }
+
+  renderProducts();
+  renderCart();
+  document.getElementById("checkout-form").addEventListener("submit", completePurchase);
+</script>
+</body>
+</html>

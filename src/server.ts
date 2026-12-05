@@ -8,6 +8,8 @@ import { createAuthRouter } from "./pillars/auth/router.js";
 import { createExecuteRouter } from "./pillars/execute/router.js";
 import { createWalletRouter } from "./pillars/wallet/routes.js";
 import { createInventoryRouter } from "./pillars/inventory/routes.js";
+import { createDashboardRouter } from "./dashboard/routes.js";
+import { createShadowRouter } from "./pillars/shadow/routes.js";
 import { chaosMiddleware } from "./pillars/chaos/middleware.js";
 import type { ChaosConfig, ChaosMode } from "./pillars/chaos/chaos.js";
 import { WalletLedger } from "./pillars/wallet/ledger.js";
@@ -84,6 +86,10 @@ export function createServer(config: ServerConfig): ServerHandle {
   // Pillar 3: wallet + inventory direct routes
   app.use(createWalletRouter({ ledger, audit, logger, executeUrl }));
   app.use(createInventoryRouter({ inventory, audit, logger, executeUrl }));
+  // Dashboard: audit trail UI + JSON endpoints
+  app.use(createDashboardRouter({ audit }));
+  // Pillar 4: Shadow Sandbox (mock-shop + interception)
+  app.use(createShadowRouter({ audit, logger }));
 
   app.get("/", (_req: Request, res: Response) => {
     res.status(200).json({
@@ -102,6 +108,11 @@ export function createServer(config: ServerConfig): ServerHandle {
         "POST /api/wallet/transfer",
         "GET  /api/inventory",
         "POST /api/inventory/book",
+        "GET  /dashboard",
+        "GET  /api/dashboard/events",
+        "GET  /api/dashboard/rules",
+        "GET  /mock-shop",
+        "POST /sandbox/intercept",
       ],
     });
   });
