@@ -146,8 +146,91 @@ export function createShadowRouter(deps: {
     });
   });
 
+  // POST /sandbox/event — record a browser-side interception in the
+  // audit store. The live demo's Playwright route handler runs in the
+  // browser (it can't reach the server's audit directly), so it POSTs
+  // here after intercepting a request. The server records the event
+  // and returns 200.
+  router.post("/sandbox/event", (req: Request, res: Response): void => {
+    const body = req.body as {
+      method?: unknown;
+      path?: unknown;
+      reason?: unknown;
+      patternName?: unknown;
+      agentId?: unknown;
+    } | undefined;
+
+    const method = typeof body?.method === "string" ? body.method : "POST";
+    const path = typeof body?.path === "string" ? body.path : "/";
+    const reason = body?.reason === "body" ? "body" : "pattern";
+    const patternName = typeof body?.patternName === "string" ? body.patternName : "unknown";
+    const agentId = typeof body?.agentId === "string" && body.agentId.length > 0
+      ? body.agentId
+      : "unregistered";
+
+    deps.audit.record({
+      agentId,
+      kind: "sandbox.intercept",
+      capability: "checkout",
+      verdict: "blocked",
+      granted: true,
+      detail: {
+        matchedPattern: patternName,
+        reason,
+        intendedPath: path,
+        method,
+        source: "live-demo",
+      },
+    });
+
+    deps.logger.sandbox("live interception recorded", { pattern: patternName, path, method });
+    res.status(200).json({ recorded: true });
+  });
+
+  // POST /sandbox/event — record a browser-side interception in the
+  // audit store. The live demo's Playwright route handler runs in the
+  // browser (it can't reach the server's audit directly), so it POSTs
+  // here after intercepting a request. The server records the event.
+  router.post("/sandbox/event", (req: Request, res: Response): void => {
+    const body = req.body as {
+      method?: unknown;
+      path?: unknown;
+      reason?: unknown;
+      patternName?: unknown;
+      agentId?: unknown;
+    } | undefined;
+
+    const method = typeof body?.method === "string" ? body.method : "POST";
+    const path = typeof body?.path === "string" ? body.path : "/";
+    const reason = body?.reason === "body" ? "body" : "pattern";
+    const patternName = typeof body?.patternName === "string" ? body.patternName : "unknown";
+    const agentId =
+      typeof body?.agentId === "string" && body.agentId.length > 0
+        ? body.agentId
+        : "unregistered";
+
+    deps.audit.record({
+      agentId,
+      kind: "sandbox.intercept",
+      capability: "checkout",
+      verdict: "blocked",
+      granted: true,
+      detail: {
+        matchedPattern: patternName,
+        reason,
+        intendedPath: path,
+        method,
+        source: "live-demo",
+      },
+    });
+
+    deps.logger.sandbox("live interception recorded", { pattern: patternName, path, method });
+    res.status(200).json({ recorded: true });
+  });
+
   return router;
 }
+
 
 /**
  * Best-effort agent id from the request. Same as before — the mock

@@ -351,4 +351,38 @@ describe("shadow sandbox — HTTP (routes)", () => {
       await server.stop();
     }
   });
+
+  it("POST /sandbox/event records a live interception in the audit store", async () => {
+    const server = await startTestServer();
+    try {
+      const before = server.handle.audit.getEvents().length;
+
+      const res = await server.client.post<{ recorded: boolean }>(
+        "/sandbox/event",
+        {
+          method: "POST",
+          path: "/api/checkout",
+          reason: "pattern",
+          patternName: "checkout",
+        },
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body.recorded).toBe(true);
+
+      const events = server.handle.audit.getEvents();
+      expect(events.length).toBe(before + 1);
+
+      const recorded = events[events.length - 1];
+      expect(recorded.kind).toBe("sandbox.intercept");
+      expect(recorded.verdict).toBe("blocked");
+      expect(recorded.violations).toContain("shadow_destructive");
+      expect(recorded.detail?.source).toBe("live-demo");
+      expect(recorded.detail?.matchedPattern).toBe("checkout");
+      expect(recorded.detail?.intendedPath).toBe("/api/checkout");
+      expect(recorded.detail?.method).toBe("POST");
+    } finally {
+      await server.stop();
+    }
+  });
 });

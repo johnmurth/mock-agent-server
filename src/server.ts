@@ -114,6 +114,9 @@ export function createServer(config: ServerConfig): ServerHandle {
         "GET  /api/dashboard/events",
         "GET  /api/dashboard/rules",
         "GET  /mock-shop",
+        "GET  /mock-booking",
+        "GET  /mock-wallet",
+        "GET  /mock-services",
         "POST /sandbox/intercept",
       ],
     });

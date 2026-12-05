@@ -4,5 +4,5 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src/**/*", "test-rig/**/*"]
+  "include": ["src/**/*", "test-rig/**/*", "examples/**/*"]
 }
