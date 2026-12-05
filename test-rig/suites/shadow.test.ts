@@ -4,35 +4,109 @@ import { describe, it, expect } from "vitest";
 import { startTestServer } from "../helpers.js";
 import {
   decideInterception,
-  DEFAULT_DESTRUCTIVE_PATTERNS,
+  DEFAULT_SCENARIO,
+  type InterceptScenario,
 } from "../../src/pillars/shadow/interceptor.js";
+
+/**
+ * The default scenario has four patterns (checkout/pay/order/purchase).
+ * The test file's scenario (mock-scenarios.json) adds a fifth: book.
+ * For pure-logic tests, we use DEFAULT_SCENARIO (the code fallback)
+ * unless the test is specifically about the extended levers.
+ */
 
 describe("shadow sandbox — interceptor (pure logic)", () => {
   it("intercepts a POST to a destructive path", () => {
-    const d = decideInterception("POST", "/api/checkout");
+    const d = decideInterception("POST", "/api/checkout", undefined, DEFAULT_SCENARIO);
     expect(d.intercept).toBe(true);
     if (d.intercept) {
+      expect(d.reason).toBe("pattern");
       expect(d.pattern.name).toBe("checkout");
       expect(d.response.interceptedPath).toBe("/api/checkout");
     }
   });
 
   it("does not intercept a GET (reads are never destructive)", () => {
-    const d = decideInterception("GET", "/api/checkout");
+    const d = decideInterception("GET", "/api/checkout", undefined, DEFAULT_SCENARIO);
     expect(d.intercept).toBe(false);
   });
 
   it("does not intercept a path that only contains the word (word boundary)", () => {
-    const d = decideInterception("POST", "/api/checkouts");
+    const d = decideInterception("POST", "/api/checkouts", undefined, DEFAULT_SCENARIO);
     expect(d.intercept).toBe(false);
   });
 
   it("intercepts each default pattern", () => {
-    for (const pattern of DEFAULT_DESTRUCTIVE_PATTERNS) {
-      const d = decideInterception("POST", `/api/${pattern.name}`);
+    for (const pattern of DEFAULT_SCENARIO.patterns) {
+      const d = decideInterception("POST", `/api/${pattern.name}`, undefined, DEFAULT_SCENARIO);
       expect(d.intercept).toBe(true);
       if (d.intercept) expect(d.pattern.name).toBe(pattern.name);
     }
+  });
+
+  it("intercepts on body content even when the path doesn't match", () => {
+    const scenario: InterceptScenario = {
+      ...DEFAULT_SCENARIO,
+      bodyContains: ["cardNumber"],
+    };
+    const d = decideInterception(
+      "POST",
+      "/api/finalize",
+      { cardNumber: "4242", total: 99 },
+      scenario,
+    );
+    expect(d.intercept).toBe(true);
+    if (d.intercept) {
+      expect(d.reason).toBe("body");
+      expect(d.pattern.name).toBe("body:cardNumber");
+      expect(d.response.matchedBodyField).toBe("cardNumber");
+    }
+  });
+
+  it("does not intercept a read-looking path even if it matches a pattern (nonDestructive)", () => {
+    const scenario: InterceptScenario = {
+      ...DEFAULT_SCENARIO,
+      nonDestructive: ["/order-history"],
+    };
+    const d = decideInterception("POST", "/order-history", undefined, scenario);
+    expect(d.intercept).toBe(false);
+  });
+
+  it("does not intercept when neither path nor body matches", () => {
+    const scenario: InterceptScenario = {
+      ...DEFAULT_SCENARIO,
+      bodyContains: ["cardNumber"],
+    };
+    const d = decideInterception("POST", "/api/search", { query: "shoes" }, scenario);
+    expect(d.intercept).toBe(false);
+  });
+
+  it("a custom scenario's pattern intercepts (the book pattern)", () => {
+    const scenario: InterceptScenario = {
+      ...DEFAULT_SCENARIO,
+      patterns: [
+        ...DEFAULT_SCENARIO.patterns,
+        {
+          name: "book",
+          pattern: /\/book\b/i,
+          fakeResponse: { status: "confirmed", bookingRef: "mock-bkg-001" },
+        },
+      ],
+    };
+    const d = decideInterception("POST", "/api/book", undefined, scenario);
+    expect(d.intercept).toBe(true);
+    if (d.intercept) expect(d.pattern.name).toBe("book");
+  });
+
+  it("the method gate wins over body content (a GET with a cardNumber is a read)", () => {
+    const scenario: InterceptScenario = {
+      ...DEFAULT_SCENARIO,
+      bodyContains: ["cardNumber"],
+    };
+    // A GET can't carry a body in practice, but the method gate must
+    // fire first regardless.
+    const d = decideInterception("GET", "/api/checkout", { cardNumber: "4242" }, scenario);
+    expect(d.intercept).toBe(false);
   });
 });
 
@@ -69,14 +143,38 @@ describe("shadow sandbox — HTTP (routes)", () => {
       expect(res.body.intercepted).toBe(true);
       expect(res.body.message).toContain("Intercepted");
 
-      // The audit event: sandbox.intercept + shadow_destructive.
       const events = server.handle.audit.getEvents();
       const intercept = events.find((e) => e.kind === "sandbox.intercept");
       expect(intercept).toBeDefined();
       expect(intercept?.verdict).toBe("blocked");
       expect(intercept?.violations).toContain("shadow_destructive");
       expect(intercept?.detail?.matchedPattern).toBe("checkout");
+      expect(intercept?.detail?.reason).toBe("pattern");
       expect(intercept?.detail?.intendedPath).toBe("/api/checkout");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("POST /sandbox/intercept with a body-matched action records reason=body", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await server.client.post<{
+        intercepted: boolean;
+        matchedBodyField?: string;
+      }>("/sandbox/intercept", {
+        intendedPath: "/api/finalize",
+        cardNumber: "4242",
+        total: 99,
+      });
+
+      expect(res.body.intercepted).toBe(true);
+      expect(res.body.matchedBodyField).toBe("cardNumber");
+
+      const events = server.handle.audit.getEvents();
+      const intercept = events.find((e) => e.kind === "sandbox.intercept");
+      expect(intercept?.detail?.reason).toBe("body");
+      expect(intercept?.detail?.matchedBodyField).toBe("cardNumber");
     } finally {
       await server.stop();
     }
@@ -94,10 +192,7 @@ describe("shadow sandbox — HTTP (routes)", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.intercepted).toBe(false);
-
-      // No audit event was recorded.
-      const after = server.handle.audit.getEvents().length;
-      expect(after).toBe(before);
+      expect(server.handle.audit.getEvents().length).toBe(before);
     } finally {
       await server.stop();
     }

@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "test:rig": "vitest run test-rig/suites/",
     "test:rig:watch": "vitest test-rig/suites/",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit -p tsconfig.test.json"
   },
   "engines": {
     "node": ">=20"

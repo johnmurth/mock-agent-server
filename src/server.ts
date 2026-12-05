@@ -14,6 +14,7 @@ import { chaosMiddleware } from "./pillars/chaos/middleware.js";
 import type { ChaosConfig, ChaosMode } from "./pillars/chaos/chaos.js";
 import { WalletLedger } from "./pillars/wallet/ledger.js";
 import { InventoryStore } from "./pillars/inventory/store.js";
+import { loadScenario } from "./config.js";
 
 export interface ServerConfig {
   port: number;
@@ -47,6 +48,7 @@ export function createServer(config: ServerConfig): ServerHandle {
 
   const registry = new AgentRegistry();
   const audit = new AuditStore();
+  const scenario = loadScenario();
   const ledger = new WalletLedger({ startingBalance: config.walletStartingBalance });
   const inventory = new InventoryStore(config.inventorySeedPath);
   const chaosConfig: ChaosConfig = {
@@ -89,7 +91,7 @@ export function createServer(config: ServerConfig): ServerHandle {
   // Dashboard: audit trail UI + JSON endpoints
   app.use(createDashboardRouter({ audit }));
   // Pillar 4: Shadow Sandbox (mock-shop + interception)
-  app.use(createShadowRouter({ audit, logger }));
+  app.use(createShadowRouter({ audit, logger, scenario }));
 
   app.get("/", (_req: Request, res: Response) => {
     res.status(200).json({

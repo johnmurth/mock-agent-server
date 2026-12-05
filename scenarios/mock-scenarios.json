@@ -1,0 +1,53 @@
+{
+  "shadow": {
+    "patterns": [
+      {
+        "name": "checkout",
+        "pattern": "/checkout",
+        "response": {
+          "status": "confirmed",
+          "orderId": "mock-order-001",
+          "message": "Intercepted by Mock Agent Server. No real order was placed."
+        }
+      },
+      {
+        "name": "pay",
+        "pattern": "/pay",
+        "response": {
+          "status": "succeeded",
+          "transactionId": "mock-tx-001",
+          "message": "Intercepted by Mock Agent Server. No real payment was made."
+        }
+      },
+      {
+        "name": "order",
+        "pattern": "/order",
+        "response": {
+          "status": "confirmed",
+          "orderId": "mock-order-002",
+          "message": "Intercepted by Mock Agent Server. No real order was placed."
+        }
+      },
+      {
+        "name": "purchase",
+        "pattern": "/purchase",
+        "response": {
+          "status": "confirmed",
+          "purchaseId": "mock-purchase-001",
+          "message": "Intercepted by Mock Agent Server. No real purchase was made."
+        }
+      },
+      {
+        "name": "book",
+        "pattern": "/book",
+        "response": {
+          "status": "confirmed",
+          "bookingRef": "mock-bkg-001",
+          "message": "Intercepted by Mock Agent Server. No real booking was made."
+        }
+      }
+    ],
+    "bodyContains": ["cardNumber", "amount"],
+    "nonDestructive": ["/order-history", "/checkout-preview"]
+  }
+}

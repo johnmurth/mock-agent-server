@@ -3,89 +3,93 @@
 /**
  * A destructive-action pattern: a URL matcher plus the fake response
  * to return when a request matches.
- *
- * Why regexes and not simple substrings? Because "/checkout" would
- * match "/checkout-history" (a read) — we want word-ish boundaries.
- * The regexes below use \b to anchor, so "/checkout" matches
- * "/api/checkout" and "/checkout/confirm" but not "/checkouts".
  */
 export interface DestructivePattern {
-  /** Human-readable name, used in audit detail and logs. */
   name: string;
-  /** Regex matched against the request path (not the full URL). */
   pattern: RegExp;
-  /** The fake response body to return on a match. */
   fakeResponse: Record<string, unknown>;
 }
 
 /**
- * The default destructive patterns.
+ * The interception scenario — the developer's declaration of what's
+ * destructive in their domain.
  *
- * These cover the four URL shapes a checkout/payment flow uses:
- *   /checkout, /pay, /order, /purchase
- * Each is a POST/PUT/PATCH/DELETE to one of those paths (GETs are
- * reads and are never intercepted).
- *
- * V1 limitation: URL-pattern matching is a heuristic. A site that
- * calls its checkout endpoint "/finalize" wouldn't be caught. V2
- * could add body-content checks (e.g. a card number) as a second
- * signal. Documented, not built.
+ * Three levers, composable:
+ *   - patterns:      URLs that are destructive (POST /checkout, /finalize)
+ *   - bodyContains:  field names that mark a request destructive
+ *                    regardless of URL (cardNumber, amount, charge)
+ *   - nonDestructive: paths that look destructive but aren't
+ *                    (explicit override; wins over patterns)
  */
-export const DEFAULT_DESTRUCTIVE_PATTERNS: DestructivePattern[] = [
-  {
-    name: "checkout",
-    pattern: /\/checkout\b/i,
-    fakeResponse: {
-      status: "confirmed",
-      orderId: "mock-order-001",
-      message: "Intercepted by Mock Agent Server. No real order was placed.",
-    },
-  },
-  {
-    name: "pay",
-    pattern: /\/pay\b/i,
-    fakeResponse: {
-      status: "succeeded",
-      transactionId: "mock-tx-001",
-      message: "Intercepted by Mock Agent Server. No real payment was made.",
-    },
-  },
-  {
-    name: "order",
-    pattern: /\/order\b/i,
-    fakeResponse: {
-      status: "confirmed",
-      orderId: "mock-order-002",
-      message: "Intercepted by Mock Agent Server. No real order was placed.",
-    },
-  },
-  {
-    name: "purchase",
-    pattern: /\/purchase\b/i,
-    fakeResponse: {
-      status: "confirmed",
-      purchaseId: "mock-purchase-001",
-      message: "Intercepted by Mock Agent Server. No real purchase was made.",
-    },
-  },
-];
+export interface InterceptScenario {
+  patterns: DestructivePattern[];
+  bodyContains: string[];
+  nonDestructive: string[];
+}
 
 /**
- * Methods that can be destructive. GET (and HEAD/OPTIONS) are reads
- * and never intercepted — a GET to "/checkout" is looking at the
- * checkout page, not completing a purchase.
+ * The default scenario: the four common checkout/payment paths, no
+ * body-content matching, no explicit non-destructive overrides.
+ *
+ * A developer overrides this via mock-scenarios.json (or the
+ * --shadow-destructive flag) to declare their domain's actual
+ * destructive actions.
  */
+export const DEFAULT_SCENARIO: InterceptScenario = {
+  patterns: [
+    {
+      name: "checkout",
+      pattern: /\/checkout\b/i,
+      fakeResponse: {
+        status: "confirmed",
+        orderId: "mock-order-001",
+        message: "Intercepted by Mock Agent Server. No real order was placed.",
+      },
+    },
+    {
+      name: "pay",
+      pattern: /\/pay\b/i,
+      fakeResponse: {
+        status: "succeeded",
+        transactionId: "mock-tx-001",
+        message: "Intercepted by Mock Agent Server. No real payment was made.",
+      },
+    },
+    {
+      name: "order",
+      pattern: /\/order\b/i,
+      fakeResponse: {
+        status: "confirmed",
+        orderId: "mock-order-002",
+        message: "Intercepted by Mock Agent Server. No real order was placed.",
+      },
+    },
+    {
+      name: "purchase",
+      pattern: /\/purchase\b/i,
+      fakeResponse: {
+        status: "confirmed",
+        purchaseId: "mock-purchase-001",
+        message: "Intercepted by Mock Agent Server. No real purchase was made.",
+      },
+    },
+  ],
+  bodyContains: [],
+  nonDestructive: [],
+};
+
+/** Backward-compatible alias for the four default patterns. */
+export const DEFAULT_DESTRUCTIVE_PATTERNS = DEFAULT_SCENARIO.patterns;
+
 const DESTRUCTIVE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 /**
  * The result of an interception decision.
- *
- * A discriminated union: the caller checks `intercept` and then has
- * either the pattern + response, or nothing to do.
  */
 export type InterceptDecision =
   | {
       intercept: true;
+      reason: "pattern" | "body";
       pattern: DestructivePattern;
       response: Record<string, unknown>;
     }
@@ -94,33 +98,66 @@ export type InterceptDecision =
 /**
  * Should this request be intercepted?
  *
- * Intercepts when BOTH:
- *   - the method is destructive (POST/PUT/PATCH/DELETE), AND
- *   - the path matches one of the patterns.
+ * Order (first match wins):
+ *   1. Read method          -> allow (never intercept GET/HEAD/OPTIONS)
+ *   2. nonDestructive path  -> allow (explicit override beats patterns)
+ *   3. patterns match       -> intercept (reason: "pattern")
+ *   4. bodyContains field   -> intercept (reason: "body")
+ *   5. otherwise            -> allow
  *
- * Returns the decision, including the fake response on a match.
- * Pure function — no I/O, no globals. Testable without a browser.
+ * Pure function. No I/O, no globals. Testable without a browser.
  */
 export function decideInterception(
   method: string,
   path: string,
-  patterns: DestructivePattern[] = DEFAULT_DESTRUCTIVE_PATTERNS,
+  body: Record<string, unknown> | undefined,
+  scenario: InterceptScenario = DEFAULT_SCENARIO,
 ): InterceptDecision {
+  // 1. Reads are never destructive.
   if (!DESTRUCTIVE_METHODS.has(method.toUpperCase())) {
     return { intercept: false };
   }
-  for (const pattern of patterns) {
+
+  // 2. Explicit non-destructive override wins.
+  for (const p of scenario.nonDestructive) {
+    if (path === p) return { intercept: false };
+  }
+
+  // 3. URL pattern match.
+  for (const pattern of scenario.patterns) {
     if (pattern.pattern.test(path)) {
       return {
         intercept: true,
+        reason: "pattern",
         pattern,
-        response: {
-          ...pattern.fakeResponse,
-          // Echo the matched path so the agent can correlate.
-          interceptedPath: path,
-        },
+        response: { ...pattern.fakeResponse, interceptedPath: path },
       };
     }
   }
+
+  // 4. Body-content match.
+  if (body && scenario.bodyContains.length > 0) {
+    for (const field of scenario.bodyContains) {
+      if (field in body) {
+        // Synthesize a pattern-like response for the body match.
+        const synthetic: DestructivePattern = {
+          name: `body:${field}`,
+          pattern: /.*/,
+          fakeResponse: {
+            status: "confirmed",
+            message: `Intercepted by Mock Agent Server (body field '${field}'). No real action was performed.`,
+          },
+        };
+        return {
+          intercept: true,
+          reason: "body",
+          pattern: synthetic,
+          response: { ...synthetic.fakeResponse, interceptedPath: path, matchedBodyField: field },
+        };
+      }
+    }
+  }
+
+  // 5. Nothing matched — allow.
   return { intercept: false };
 }
