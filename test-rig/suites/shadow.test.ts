@@ -212,4 +212,51 @@ describe("shadow sandbox — HTTP (routes)", () => {
       await server.stop();
     }
   });
+
+  it("GET /mock-booking serves HTML", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await fetch(`${server.baseUrl}/mock-booking`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      const html = await res.text();
+      expect(html).toContain("Mock Booking");
+      expect(html).toContain("This is a mock booking site");
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("a booking POST is intercepted by the book pattern", async () => {
+    const server = await startTestServer();
+    try {
+      const res = await server.client.post<{
+        intercepted: boolean;
+        bookingRef?: string;
+      }>("/sandbox/intercept", {
+        intendedPath: "/api/book",
+        roomId: "room-101",
+        roomName: "Standard Room 101",
+        checkin: "2026-12-10",
+        checkout: "2026-12-12",
+        nights: 2,
+        total: 300,
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.intercepted).toBe(true);
+      expect(res.body.bookingRef).toBe("mock-bkg-001");
+
+      const events = server.handle.audit.getEvents();
+      const intercept = events.find((e) => e.kind === "sandbox.intercept");
+      expect(intercept).toBeDefined();
+      expect(intercept?.verdict).toBe("blocked");
+      expect(intercept?.violations).toContain("shadow_destructive");
+      expect(intercept?.detail?.matchedPattern).toBe("book");
+      expect(intercept?.detail?.reason).toBe("pattern");
+      expect(intercept?.detail?.intendedPath).toBe("/api/book");
+    } finally {
+      await server.stop();
+    }
+  });
 });
