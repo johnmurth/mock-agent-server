@@ -1,15 +1,6 @@
-Step 3 — the README. The full rewrite, now accurate about everything the project actually does.
 
-Before the file, one honest note: **the README I gave you earlier (the long one) is now outdated.** It described Pillars 1–3 + dashboard, with "Pillar 4 in progress." **The project now has Pillar 4 complete** — four playgrounds and live-site interception. **This README reflects that.** It also **doesn't claim anything the project doesn't do.**
-
----
-
-## The full `README.md`
-
-**Replace the entire file** with this:
-
-```markdown
 # Mock Agent Server
+[![tests](https://github.com/johnmurth/mock-agent-server/actions/workflows/test.yml/badge.svg)](https://github.com/johnmurth/mock-agent-server/actions/workflows/test.yml)
 
 > Stop burning LLM and cloud credits testing your web agents. Run this locally, for free.
 
