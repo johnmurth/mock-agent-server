@@ -1,108 +1,178 @@
+Mock Agent Server
 
-# Mock Agent Server
-[![tests](https://github.com/johnmurth/mock-agent-server/actions/workflows/test.yml/badge.svg)](https://github.com/johnmurth/mock-agent-server/actions/workflows/test.yml)
+[Tests](https://github.com/johnmurth/mock-agent-server/actions/workflows/test.yml)
 
-> Stop burning LLM and cloud credits testing your web agents. Run this locally, for free.
+A local mock server for the Agent Auth Protocol. Test your agent's authentication flow, capability calls, wallet and inventory behaviour, and browser checkout flows without interacting with a real backend.
 
-A local, zero-config mock server for the **Agent Auth Protocol**. Test an AI agent's authentication, capability execution, wallet payments, inventory bookings, and browser-level checkout flows — against a real HTTP server, with no production credentials, no real transactions, and no API bills.
-
-```bash
-git clone https://github.com/johnmurth/mock-agent-server.git
-cd mock-agent-server
-npm install
-npm run dev
-# → running at http://localhost:8080
-```
-
-*(Once published to npm: `npx mock-agent-server`.)*
-
----
-
-## The problem
-
-Testing an agent that *does things* — registers, authenticates, spends money, books rooms, completes checkouts — is expensive and dangerous.
-
-- **Expensive:** every debug loop against a live service burns tokens and cloud compute.
-- **Dangerous:** letting an agent loose on a real checkout risks real charges, or a loop that buys fifty flights while you watch.
-- **Slow:** setting up a production-like auth service, a database, and a real backend just to test "does my agent log in?" is hours of setup for a two-minute check.
-
-Mock Agent Server is the sandbox: it speaks the Agent Auth Protocol, returns structurally valid responses, models stateful wallets and inventory, and gives browser agents real pages to practice on — **with every destructive action intercepted and recorded.**
-
----
-
-## What it does
-
-### 1. Agent Auth handshake
-
-The full protocol: discovery → register → challenge → token. Structurally valid JWTs with the correct `aud`, `iss`, `sub`, `jti`, and `capabilities` claims. Sequencing enforced (challenge before token). A token minted for one server is rejected by another (the `aud` check the spec emphasizes).
-
-### 2. Capability execution + chaos
-
-`POST /capability/execute` verifies the token, checks the grant, validates arguments against the capability's schema, and dispatches. Chaos simulates the failures an agent must handle — per-session or per-request:
+Getting Started
 
 ```bash
-mock-agent-server --fail token_expired        # every request 401
-mock-agent-server --delay 3000                # every response +3s
-curl -H "X-Mock-Simulate: rate_limited" ...   # one request 429 + Retry-After
+npx mock-agent-server
 ```
 
-Four failure modes: `token_expired` (401), `insufficient_permissions` (403), `payment_failed` (402), `rate_limited` (429). Header beats config, so parallel tests each request their own failure.
+The server starts at:
 
-### 3. Wallet & inventory
+http://localhost:8080
 
-Real state, real arithmetic:
+Point your agent's authentication URL at http://localhost:8080, or a browser agent at http://localhost:8080/mock-shop.
 
-- **Wallet:** per-agent balance ($100 default), transfers that debit, `402` on overdraft. Every overdraft is tagged `budget_breach` in the audit.
-- **Inventory:** global items with `capacity` (1 = unique room/seat, N = stocked shirts/unnumbered seats), bookings that decrement `available`, `409` on over-book with the remaining count.
+To work on the source code, see Development below.
 
-Both have direct API routes (`/api/wallet/transfer`, `/api/inventory/book`) *and* go through `/capability/execute` — two entry points, one store, consistent behavior.
+What It Does
 
-### 4. Four browser playgrounds
+1. Authentication Handshake
 
-Real HTML pages a browser agent (Browser-Use, Playwright) can navigate, read, and act on. Each posts a destructive action to `/sandbox/intercept`, which fakes the success and records a `shadow_destructive` audit event.
+Register → Challenge → Token.
 
-| Playground | Domain | Action |
-|---|---|---|
-| `/mock-shop` | Retail | product grid → cart → checkout |
-| `/mock-booking` | Rooms | dates → room → book |
-| `/mock-wallet` | Payments | balance → amount → pay |
-| `/mock-services` | Consultations | service → time slot → book |
+Returns structurally valid JWTs containing aud, iss, sub, jti, and capabilities claims.
 
-**No real order, booking, or payment is ever made.** The fake responses are honest ("Intercepted by Mock Agent Server. No real order was placed.").
+A challenge must happen before a token can be issued.
 
-### 5. Live-site interception
+2. Capability Execution
 
-The original idea: **an agent browses a real site, and its destructive POST is intercepted before it reaches the merchant.**
+POST /capability/execute:
 
-`examples/shadow-live-demo.ts` is a Playwright script that loads a real site (saucedemo.com), installs a route handler using the same `decideInterception` engine, and performs a POST to `/api/checkout`. The handler fulfills it with the fake response — **the real merchant never sees the request** — and reports it to the server's audit store.
+- Verifies the token.
+- Checks the capability grant.
+- Validates arguments.
+- Dispatches the request.
+
+3. Chaos Testing
+
+Simulate failures intentionally to test error handling.
+
+```bash
+mock-agent-server --fail token_expired
+```
+
+Every request returns HTTP 401.
+
+```bash
+mock-agent-server --delay 3000
+```
+
+Adds a 3-second delay to every response.
+
+Per-request overrides:
+
+```bash
+curl -H "X-Mock-Simulate: rate_limited" http://localhost:8080/capability/execute
+```
+
+Supported failure modes:
+
+  Failure Mode                  |       HTTP Status 
+
+  token_expired                 |       401 
+   insufficient_permissions     |       403 
+   payment_failed               |       402 
+   rate_limited                 |       429 
+
+The request header takes precedence over the configured behaviour.
+
+4. Wallet and Inventory
+
+Wallet
+
+- Each agent has an individual balance.
+- Default balance: $100.
+- Transfers debit the balance.
+- Overdrafts return HTTP 402.
+
+Inventory
+
+- Global inventory with configurable capacity.
+- Capacity of 1 represents a unique room or seat.
+- Higher capacity represents stocked items.
+- Bookings decrease availability.
+- Overbooking returns HTTP 409 with the remaining count.
+
+Both features are accessible directly and through /capability/execute, using the same underlying stores.
+
+Direct endpoints:
+
+- /api/wallet/transfer
+- /api/inventory/book
+
+5. Browser Playgrounds
+
+Four browser-accessible pages are available for testing:
+
+  Page                | Domain 
+ /mock-shop           | Retail checkout 
+ /mock-booking        | Room booking 
+ /mock-wallet         | Payments
+ /mock-services       | Consultation booking 
+
+Each page submits its final action to /sandbox/intercept.
+
+The interceptor returns a simulated success and records a shadow_destructive audit event.
+
+Nothing is actually ordered or charged.
+
+6. Live-Site Interception
+
+examples/shadow-live-demo.ts loads a real website in a browser, installs a route handler using the same interception logic, and intercepts the checkout POST before it leaves the machine.
+
+Run it with:
 
 ```bash
 npx tsx examples/shadow-live-demo.ts
-# [demo] INTERCEPTED POST /api/checkout (pattern: checkout)
-# [demo] POST result: { ..., "body": { "orderId": "mock-order-001", "intercepted": true } }
 ```
 
-### 6. Audit trail + dashboard
+7. Audit Trail
 
-Every action — allowed, denied, blocked, or violation — is recorded with provenance. Six violation rules fire on behavior patterns:
+Every allowed, denied, blocked, or violating action is recorded.
 
-`budget_breach`, `stubborn_retry`, `scope_escalation`, `rapid_fire`, `auth_flapping`, `shadow_destructive`.
+Six behavioural rules detect:
 
-**`/dashboard`** renders it: stats, a **saved-budget counter**, the violation panel (color-coded by severity), and the event timeline. Filter by agent. Auto-refresh.
+- budget_breach
+- stubborn_retry
+- scope_escalation
+- rapid_fire
+- auth_flapping
+- shadow_destructive
 
----
+8. Dashboard
 
-## The scenario declaration (test any domain)
+Visit:
 
-The interceptor is **declaration-driven**, not heuristic-guessing. `scenarios/mock-scenarios.json` declares what's destructive in *your* domain, with three composable levers:
+http://localhost:8080/dashboard
+
+The dashboard displays:
+
+- Statistics
+- Saved-credit counter
+- Violations by severity
+- Event timeline
+- Agent-based filtering
+
+Configuring What Counts as Destructive
+
+The interceptor reads:
+
+scenarios/mock-scenarios.json
+
+Three fields control interception behaviour:
 
 ```json
 {
   "shadow": {
     "patterns": [
-      { "name": "checkout", "pattern": "/checkout", "response": { "status": "confirmed" } },
-      { "name": "book", "pattern": "/book", "response": { "status": "confirmed" } },
-      { "name": "finalize", "pattern": "/finalize", "response": { "status": "confirmed" } }
+      {
+        "name": "checkout",
+        "pattern": "/checkout",
+        "response": {
+          "status": "confirmed"
+        }
+      },
+      {
+        "name": "book",
+        "pattern": "/book",
+        "response": {
+          "status": "confirmed"
+        }
+      }
     ],
     "bodyContains": ["cardNumber", "amount"],
     "nonDestructive": ["/order-history", "/checkout-preview"]
@@ -110,116 +180,107 @@ The interceptor is **declaration-driven**, not heuristic-guessing. `scenarios/mo
 }
 ```
 
-- **`patterns`** — URLs that are destructive (your site's actual checkout/booking/payment paths).
-- **`bodyContains`** — field names that mark a request destructive regardless of URL (a `/finalize` with `cardNumber`).
-- **`nonDestructive`** — paths that *look* destructive but aren't (`/order-history` matches `order` but is a read). **The override wins.**
+Configuration fields:
 
-**The decision order:** read method → allow; `nonDestructive` path → allow; `patterns` match → intercept; `bodyContains` field → intercept; else allow.
+- patterns: URL paths considered destructive.
+- bodyContains: Field names that make a request destructive regardless of URL.
+- nonDestructive: Paths that may appear destructive but are not. These take precedence over patterns.
 
-**This is how you test any domain without missing anything or false-positiving:** declare what's destructive, and the interceptor enforces it. The defaults (checkout/pay/order/purchase) are a starting point; the file is your domain's declaration.
+Decision Order
 
----
+1. Non-POST methods are allowed.
+2. nonDestructive paths are allowed.
+3. Matching patterns trigger interception.
+4. Matching bodyContains fields trigger interception.
+5. Otherwise, the request is allowed.
 
-## What's verified
+Default rules cover checkout, pay, order, purchase, and book.
 
-The test rig runs **69 tests** against a real listening server, asserting on both HTTP responses **and** internal state (the audit store, the ledger, the inventory).
+Add custom paths if your domain differs. Undeclared paths will not be intercepted.
+
+Tests
+
+The project includes 69 tests against a real listening server, asserting HTTP responses and internal state.
+
+Run the test suite:
 
 ```bash
 npm run test:rig
-# → 69 passed
 ```
 
-| Suite | Tests | Proves |
-|---|---|---|
-| `handshake` | 8 | discovery, register, challenge, token; sequencing; JWT claims (`aud` included) |
-| `execute` | 8 | capability execution; grant check; schema validation; **cross-server `aud` rejection** |
-| `wallet` | 8 | transfers, overdraft (402 + `budget_breach`), per-agent isolation, **direct route ↔ execute consistency** |
-| `inventory` | 9 | listing, booking, over-book (409), unique double-book, **two-entry-point consistency**, per-agent attribution |
-| `chaos` | 8 | `--fail`, `--delay`, `X-Mock-Simulate`, header > config, **short-circuit proven by absence of handler event** |
-| `dashboard` | 7 | stats, saved-budget, violation counts, agent filter, rulebook |
-| `shadow` | 21 | interceptor logic (patterns/body/non-destructive), four playgrounds serve + intercept, **live-event audit** |
+The test suites cover:
 
-The `execute` suite's `aud` test — a token minted for one server is rejected by another — is the security property the Agent Auth spec emphasizes.
+- Authentication handshake
+- Capability execution
+- Cross-server token rejection
+- Wallet transfers and overdrafts
+- Inventory booking and conflicts
+- Chaos behaviour
+- Dashboard endpoints
+- Four browser playgrounds
+- Live-event auditing
 
+Current Limitations
 
----
+- Mock signatures only: JWTs are structurally valid but not cryptographically signed.
+- No unbooking: A booked item remains booked for the session.
+- In-memory storage: Restarting the server resets all state.
+- Centralized capability execution: All capabilities execute through /capability/execute; per-capability locations are not available yet.
+- Separate booking and payment: These are independent calls, with no combined flow.
+- Single-threaded: No multi-worker handling.
+- Declaration-driven interception: Undeclared destructive paths are not caught.
+- JSON-only body matching: Form-encoded request bodies are not parsed.
 
-## Status
+Development
 
-**v0.1.0** — all five phases are implemented and verified (69 tests). Feature-complete for launch.
-
-**Known v1 simplifications** (documented in code):
-
-- No real cryptography (mock signatures; structurally valid JWTs, not signed ones).
-- No unbooking (a booked item stays booked for the session).
-- No persistence (in-memory; each restart is a clean slate).
-- No per-capability `location` (all capabilities execute through `/capability/execute`).
-- No combined book-and-pay (the agent calls both endpoints).
-- No multi-worker concurrency (single-threaded Node).
-- The interceptor is declaration-driven: **a destructive path you haven't declared won't be caught.** Add it to `mock-scenarios.json`.
-- Body-content matching works for JSON bodies (not form-encoded).
-
----
-
-## Development
+Clone the repository and install dependencies:
 
 ```bash
 git clone https://github.com/johnmurth/mock-agent-server.git
 cd mock-agent-server
 npm install
-
-npm run dev            # start the server (tsx watch)
-npm run typecheck      # tsc --noEmit (src + test-rig + examples)
-npm run test:rig       # one-shot test run
-npm run test:rig:watch # watch mode
-npm run build          # compile to dist/
 ```
 
-**Playwright (for the live-site demo):**
+Available Commands
 
 ```bash
-npx playwright install chromium   # one-time browser download
+npm run dev            # Start server with file watching
+npm run typecheck      # Typecheck src, test-rig, examples
+npm run test:rig       # Run the test suite
+npm run build          # Compile to dist/
+```
+
+Live-Site Demo
+
+Install Chromium:
+
+```bash
+npx playwright install chromium
+```
+
+Run the demo:
+
+```bash
 npx tsx examples/shadow-live-demo.ts
 ```
 
-**Project layout:**
+Project Structure
 
-```
+```text
 src/
-├── index.ts              CLI entry (flags, banner, listen)
-├── server.ts             Express wiring (stores, routers, chaos, dashboard, shadow)
-├── config.ts             scenario loader (mock-scenarios.json)
-├── pillars/
-│   ├── auth/             Pillar 1: handshake
-│   ├── chaos/            Pillar 2: failure injection
-│   ├── execute/          Pillar 2: /capability/execute
-│   ├── wallet/           Pillar 3: ledger + routes
-│   ├── inventory/        Pillar 3: store + routes
-│   └── shadow/           Pillar 4: interceptor + playground routes
-├── dashboard/            audit trail UI + JSON endpoints
-└── shared/               audit, validate, logger, types
+├── index.ts          CLI entry
+├── server.ts         Express wiring
+├── config.ts         Scenario loader
+├── pillars/          Auth, chaos, execute, wallet, inventory, shadow
+├── dashboard/        Audit trail UI
+└── shared/           Audit, validate, logger, types
 
-public/
-├── dashboard/            the dashboard UI
-├── mock-shop/            retail playground
-├── mock-booking/         room-booking playground
-├── mock-wallet/          payment playground
-└── mock-services/        consultation playground
-
-test-rig/
-├── helpers.ts            startTestServer + typed fetch client
-└── suites/               69 tests across seven suites
-
-examples/
-└── shadow-live-demo.ts   live-site interception demo
-
-scenarios/
-├── mock-scenarios.json   destructive-action declaration
-└── mock-inventory.json   inventory seed (6 items)
+public/               Dashboard + four playgrounds
+test-rig/             69 tests across seven suites
+examples/             Live-site demo
+scenarios/            Scenario declaration + inventory seed
 ```
 
----
-
-## License
+License
 
 MIT

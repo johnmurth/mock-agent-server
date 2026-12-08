@@ -4,11 +4,15 @@
   "description": "Local, zero-config mock server for the Agent Auth Protocol — test AI agents without burning credits or risking real transactions.",
   "type": "module",
   "bin": {
-    "mock-agent-server": "./dist/cli.js"
+    "mock-agent-server": "dist/index.js"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist", "public", "scenarios"],
+  "files": [
+    "dist",
+    "public",
+    "scenarios"
+  ],
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
