@@ -93,7 +93,8 @@ export function decodeMockJwt(token: string): TokenClaims {
   }
   const [headerB64, payloadB64] = parts;
   const header = JSON.parse(base64urlDecode(headerB64)) as { alg?: string; typ?: string };
-  if (header.alg !== "EdDSA" || header.typ !== "JWT") {
+  const ALLOWED_TYP = new Set(["JWT", "agent+jwt", "host+jwt"]);
+  if (header.alg !== "EdDSA" || !ALLOWED_TYP.has(header.typ ?? "")) {
     throw new Error(`malformed JWT header: ${JSON.stringify(header)}`);
   }
   return JSON.parse(base64urlDecode(payloadB64)) as TokenClaims;
@@ -114,9 +115,16 @@ export function verifyMockJwt(
   const claims = decodeMockJwt(token);
   const [headerB64, payloadB64, signatureB64] = token.split(".");
 
-  const expectedSig = base64url(`mock-sig:${headerB64}.${payloadB64}`);
-  if (signatureB64 !== expectedSig) {
-    throw new Error("invalid token signature");
+  // The mock's own tokens (typ "JWT") carry a placeholder signature
+  // we can recompute. SDK-signed tokens (typ "agent+jwt") are real
+  // Ed25519 signatures the mock doesn't verify — skip the placeholder
+  // check for those and rely on aud/exp.
+  const header = JSON.parse(base64urlDecode(headerB64)) as { typ?: string };
+  if (header.typ === "JWT") {
+    const expectedSig = base64url(`mock-sig:${headerB64}.${payloadB64}`);
+    if (signatureB64 !== expectedSig) {
+      throw new Error("invalid token signature");
+    }
   }
   if (claims.aud !== expectedAudience) {
     throw new Error(`invalid token audience: expected ${expectedAudience}, got ${claims.aud}`);

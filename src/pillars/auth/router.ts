@@ -8,6 +8,7 @@ import { registerHandler } from "./register.js";
 import { challengeHandler } from "./challenge.js";
 import { tokenHandler } from "./token.js";
 import { capabilitiesHandler } from "./capabilities-endpoint.js";
+import { discoveryHandler } from "./discovery.js";
 
 /**
  * Build the Agent Auth router.
@@ -74,6 +75,13 @@ export function createAuthRouter(deps: {
       audit: deps.audit,
       logger: deps.logger,
     }),
+  );
+
+  // GET /.well-known/agent-configuration — the provider discovery
+  // document. The Agent Auth SDK fetches this to find the endpoints.
+  router.get(
+    "/.well-known/agent-configuration",
+    discoveryHandler({ issuer: deps.issuer, executeUrl: deps.executeUrl }),
   );
 
   return router;
