@@ -1,6 +1,6 @@
 {
   "name": "mock-agent-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local, zero-config mock server for the Agent Auth Protocol — test AI agents without burning credits or risking real transactions.",
   "type": "module",
   "bin": {
