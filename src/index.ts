@@ -5,6 +5,12 @@ import { Command } from "commander";
 import { createServer } from "./server.js";
 import type { LogLevel } from "./shared/logger.js";
 import { CHAOS_MODES, type ChaosMode } from "./pillars/chaos/chaos.js";
+import { readFileSync } from "node:fs";
+
+const pkg = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as { version: string };
+const VERSION = pkg.version;
 
 /**
  * Valid log levels, used to validate --log-level before passing it on.
@@ -43,7 +49,7 @@ const program = new Command();
 program
   .name("mock-agent-server")
   .description("Local mock server for the Agent Auth Protocol.")
-  .version("0.1.0")
+  .version(VERSION)
   .option("-p, --port <port>", "port to listen on", (v) => parseIntFlag(v, "--port"), 8080)
   .option("-b, --base-url <url>", "override the base URL used in tokens (default: http://localhost:<port>)")
   .option(
@@ -98,7 +104,7 @@ program
     const server = app.listen(port, () => {
       logger.info("mock-agent-server started");
       console.log("");
-      console.log(`  mock-agent-server v0.1.0`);
+      console.log(`  mock-agent-server v${VERSION}`);
       console.log(`  base URL:    ${resolvedBaseUrl}`);
       console.log(`  execute URL: ${executeUrl}`);
       console.log(`  log level:   ${logLevel}`);
