@@ -50,16 +50,12 @@ export function createInventoryRouter(deps: {
   const router = Router();
 
   // GET /api/inventory
-  router.get("/api/inventory", (req: Request, res: Response): void => {
-    const auth = authenticateRequest(req, deps.executeUrl);
-    if (!auth.ok) {
-      deps.logger.auth("inventory list rejected", { error: auth.message });
-      res.status(auth.status).json({ error: "unauthorized", message: auth.message });
-      return;
-    }
-
+  router.get("/api/inventory", (_req: Request, res: Response): void => {
+    // The catalog is public — a shopping agent browses it before
+    // authenticating to book and pay. Only the mutating actions
+    // (booking, payment) require a Bearer token.
     const items = deps.inventory.list().map(toWireItem);
-    deps.logger.wallet("inventory listed", { count: items.length });
+    deps.logger.inventory("inventory listed", { count: items.length });
     res.status(200).json({ items });
   });
 

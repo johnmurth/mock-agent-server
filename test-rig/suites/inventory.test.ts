@@ -111,9 +111,9 @@ describe("inventory (Pillar 3, direct route)", () => {
     expect(res.body.message).toContain("integer");
   });
 
-  it("requires a Bearer token", async () => {
+  it("the catalog is public (no token required)", async () => {
     const res = await server.client.get("/api/inventory");
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
   });
 
   it("direct route and execute path agree on inventory state", async () => {

@@ -200,7 +200,7 @@ Add custom paths if your domain differs. Undeclared paths will not be intercepte
 
 Tests
 
-The project includes 69 tests against a real listening server, asserting HTTP responses and internal state.
+The project includes 70 tests against a real listening server, asserting HTTP responses and internal state.
 
 Run the test suite:
 
@@ -276,7 +276,7 @@ src/
 └── shared/           Audit, validate, logger, types
 
 public/               Dashboard + four playgrounds
-test-rig/             69 tests across seven suites
+test-rig/             70 tests across seven suites
 examples/             Live-site demo
 scenarios/            Scenario declaration + inventory seed
 ```
